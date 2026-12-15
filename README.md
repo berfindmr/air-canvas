@@ -1,4 +1,3 @@
-
 # Air Canvas – Renk Takipli Sanal Çizim Tahtası
 
 Air Canvas, webcam aracılığıyla belirli bir renkteki nesneyi gerçek zamanlı takip ederek nesnenin hareketlerini sanal tuval üzerine aktaran bir görüntü işleme uygulamasıdır.
@@ -37,6 +36,22 @@ Bu projenin amacı, OpenCV kullanarak renk tabanlı nesne takibi gerçekleştirm
 - Takip hassasiyeti ayarı
 - Çizimleri PNG formatında kaydetme
 - Klavye kısayolları
+
+## Uygulama Özellikleri
+
+- Webcam üzerinden gerçek zamanlı görüntü alma
+- Takip edilen nesnenin hareketlerini kamera görüntüsü üzerinde çizme
+- Çizimleri ayrı sanal tuval üzerinde eş zamanlı görüntüleme
+- 8 farklı takip rengi seçeneği
+- 8 farklı çizim rengi
+- HSV kalibrasyon kaydırıcıları
+- Farklı fırça kalınlıkları
+- Silgi ve tuvali temizleme
+- Geri alma (Undo) ve yineleme (Redo)
+- Kontur ve merkez noktası gösterimi
+- Takip hassasiyeti ayarı
+- Çizimleri PNG formatında kaydetme
+- Klavye kısayolla
 
 ## Kurulum
 

@@ -57,6 +57,11 @@ class AirCanvasApp:
             ]
         }
 
+        # HSV kalibrasyonu: varsayilan araliklar, kaydirici acilana kadar kullanilir.
+        self.custom_hsv_range = None
+        self.hsv_calibration_window = None
+        self.hsv_scales = {}
+
         # Cizim renkleri (BGR) - takip renginden bagimsiz
         self.colors = {
             "Mavi": (255, 0, 0),
@@ -129,452 +134,353 @@ class AirCanvasApp:
     # -------------------------
 
     def create_interface(self):
+        # Modern, kamera odakli koyu tema. Goruntu isleme mantigi degistirilmemistir.
+        self.theme = {
+            "bg": "#0B1120",
+            "surface": "#111B2E",
+            "panel": "#162238",
+            "panel_alt": "#1C2B43",
+            "border": "#263852",
+            "text": "#F1F5F9",
+            "muted": "#94A3B8",
+            "accent": "#60A5FA",
+            "accent_hover": "#3B82F6",
+            "green": "#22C55E",
+            "red": "#EF4444",
+            "orange": "#F97316",
+            "white": "#FFFFFF",
+        }
+        t = self.theme
+        self.root.configure(bg=t["bg"])
+        self.root.geometry("1500x900")
+        self.root.minsize(1400, 800)
+        self.root.resizable(False, False)
 
-        header = tk.Frame(
-            self.root,
-            bg="#171923"
+        # Genel yerlesim
+        outer = tk.Frame(self.root, bg=t["bg"])
+        outer.pack(fill="both", expand=True, padx=24, pady=18)
+
+        # Ust baslik alani
+        header = tk.Frame(outer, bg=t["bg"])
+        header.pack(fill="x", pady=(0, 18))
+
+        brand = tk.Frame(header, bg=t["bg"])
+        brand.pack(side="left", anchor="w")
+
+        logo = tk.Label(
+            brand, text="✦", font=("Arial", 25, "bold"),
+            fg=t["accent"], bg=t["bg"]
         )
-        header.pack(fill="x", pady=12)
+        logo.pack(side="left", padx=(0, 10))
+
+        title_area = tk.Frame(brand, bg=t["bg"])
+        title_area.pack(side="left")
 
         tk.Label(
-            header,
-            text="AIR CANVAS",
-            font=("Arial", 25, "bold"),
-            fg="#65A7FF",
-            bg="#171923"
-        ).pack()
+            title_area, text="AIR CANVAS",
+            font=("Arial", 23, "bold"), fg=t["text"], bg=t["bg"]
+        ).pack(anchor="w")
 
         tk.Label(
-            header,
-            text="Computer Vision Based Virtual Drawing Studio",
-            font=("Arial", 10),
-            fg="#A0AEC0",
-            bg="#171923"
-        ).pack(pady=3)
+            title_area, text="REAL-TIME COLOR TRACKING  •  VIRTUAL DRAWING STUDIO",
+            font=("Arial", 8, "bold"), fg=t["muted"], bg=t["bg"]
+        ).pack(anchor="w", pady=(2, 0))
 
-        main = tk.Frame(
-            self.root,
-            bg="#171923"
-        )
-        main.pack(padx=15, pady=10)
-
-        # KAMERA PANELI
-        camera_frame = tk.Frame(
-            main,
-            bg="#252B3A",
-            padx=10,
-            pady=10
-        )
-
-        camera_frame.grid(
-            row=0,
-            column=0,
-            padx=7,
-            sticky="n"
-        )
+        header_right = tk.Frame(header, bg=t["bg"])
+        header_right.pack(side="right", anchor="e", pady=7)
 
         tk.Label(
-            camera_frame,
-            text="LIVE CAMERA",
-            font=("Arial", 12, "bold"),
-            fg="white",
-            bg="#252B3A"
-        ).pack(pady=8)
+            header_right, text="●  CAMERA MODE",
+            font=("Arial", 9, "bold"), fg="#86EFAC",
+            bg=t["surface"], padx=14, pady=9
+        ).pack(side="right")
 
-        self.video_label = tk.Label(
-            camera_frame,
-            bg="black",
-            width=480,
-            height=360
+        # Ana 3 kolon: kamera, tuval, kontroller
+        main = tk.Frame(outer, bg=t["bg"])
+        main.pack(fill="both", expand=True)
+
+        main.grid_columnconfigure(0, weight=1, minsize=485)
+        main.grid_columnconfigure(1, weight=1, minsize=485)
+        main.grid_columnconfigure(2, weight=0, minsize=286)
+        main.grid_rowconfigure(0, weight=1)
+
+        def make_card(parent, title, subtitle, column):
+            card = tk.Frame(
+                parent, bg=t["surface"], highlightthickness=1,
+                highlightbackground=t["border"], bd=0
+            )
+            card.grid(row=0, column=column, padx=(0 if column == 0 else 12, 0),
+                      sticky="nsew")
+            top = tk.Frame(card, bg=t["surface"])
+            top.pack(fill="x", padx=16, pady=(14, 10))
+            tk.Label(
+                top, text=title, font=("Arial", 11, "bold"),
+                fg=t["text"], bg=t["surface"]
+            ).pack(anchor="w")
+            tk.Label(
+                top, text=subtitle, font=("Arial", 8),
+                fg=t["muted"], bg=t["surface"]
+            ).pack(anchor="w", pady=(3, 0))
+            return card
+
+        # Kamera karti
+        camera_card = make_card(
+            main, "LIVE CAMERA", "Your movement, captured in real time", 0
         )
-
-        self.video_label.pack()
-
-        # AYRI CIZIM TUVALI
-        canvas_frame = tk.Frame(
-            main,
-            bg="#252B3A",
-            padx=10,
-            pady=10
+        camera_stage = tk.Frame(
+            camera_card, bg="#050A13", highlightthickness=1,
+            highlightbackground=t["border"], width=480, height=360
         )
+        camera_stage.pack(padx=14, pady=(0, 12))
+        camera_stage.pack_propagate(False)
+        self.video_label = tk.Label(camera_stage, bg="#050A13", bd=0)
+        self.video_label.pack(fill="both", expand=True)
 
-        canvas_frame.grid(
-            row=0,
-            column=1,
-            padx=7,
-            sticky="n"
-        )
-
+        camera_footer = tk.Frame(camera_card, bg=t["surface"])
+        camera_footer.pack(fill="x", padx=16, pady=(0, 14))
         tk.Label(
-            canvas_frame,
-            text="DRAWING CANVAS",
-            font=("Arial", 12, "bold"),
-            fg="white",
-            bg="#252B3A"
-        ).pack(pady=8)
+            camera_footer, text="● LIVE FEED", font=("Arial", 8, "bold"),
+            fg="#86EFAC", bg=t["surface"]
+        ).pack(side="left")
+        tk.Label(
+            camera_footer, text="640 × 480", font=("Arial", 8),
+            fg=t["muted"], bg=t["surface"]
+        ).pack(side="right")
 
-        self.canvas_label = tk.Label(
-            canvas_frame,
-            bg="white",
-            width=480,
-            height=360
+        # Cizim tuvali karti
+        canvas_card = make_card(
+            main, "DRAWING CANVAS", "Your artwork appears here as you draw", 1
         )
+        canvas_stage = tk.Frame(
+            canvas_card, bg="#FFFFFF", highlightthickness=1,
+            highlightbackground=t["border"], width=480, height=360
+        )
+        canvas_stage.pack(padx=14, pady=(0, 12))
+        canvas_stage.pack_propagate(False)
+        self.canvas_label = tk.Label(canvas_stage, bg="#FFFFFF", bd=0)
+        self.canvas_label.pack(fill="both", expand=True)
 
-        self.canvas_label.pack()
+        canvas_footer = tk.Frame(canvas_card, bg=t["surface"])
+        canvas_footer.pack(fill="x", padx=16, pady=(0, 14))
+        tk.Label(
+            canvas_footer, text="● ARTBOARD", font=("Arial", 8, "bold"),
+            fg=t["accent"], bg=t["surface"]
+        ).pack(side="left")
+        tk.Label(
+            canvas_footer, text="PNG EXPORT READY", font=("Arial", 8),
+            fg=t["muted"], bg=t["surface"]
+        ).pack(side="right")
 
-        # KONTROL PANELI
+        # Sag kontrol paneli
         panel = tk.Frame(
-            main,
-            bg="#252B3A",
-            width=240,
-            height=560,
-            padx=12,
-            pady=10
+            main, bg=t["panel"], width=286, height=740,
+            highlightthickness=1, highlightbackground=t["border"]
         )
-
-        panel.grid(
-            row=0,
-            column=2,
-            padx=7,
-            sticky="n"
-        )
-
+        panel.grid(row=0, column=2, padx=(12, 0), sticky="nsew")
         panel.grid_propagate(False)
 
+        panel_header = tk.Frame(panel, bg=t["panel"])
+        panel_header.pack(fill="x", padx=15, pady=(11, 5))
         tk.Label(
-            panel,
-            text="CONTROL PANEL",
-            font=("Arial", 14, "bold"),
-            fg="white",
-            bg="#252B3A"
-        ).pack(pady=7)
-
-        # Renk secimi
+            panel_header, text="STUDIO CONTROLS",
+            font=("Arial", 12, "bold"), fg=t["text"], bg=t["panel"]
+        ).pack(anchor="w")
         tk.Label(
-            panel,
-            text="Drawing Color",
-            fg="#A0AEC0",
-            bg="#252B3A",
-            font=("Arial", 10)
-        ).pack(pady=3)
+            panel_header, text="Customize your drawing experience",
+            font=("Arial", 8), fg=t["muted"], bg=t["panel"]
+        ).pack(anchor="w", pady=(3, 0))
 
-        color_options = [
-            ("Mavi", "#3182CE"),
-            ("Kirmizi", "#E53E3E"),
-            ("Yesil", "#38A169"),
-            ("Sari", "#D69E2E"),
-            ("Mor", "#805AD5"),
-            ("Turuncu", "#DD6B20"),
-            ("Pembe", "#D53F8C"),
-            ("Turkuaz", "#319795")
-        ]
+        def section_label(text):
+            tk.Label(
+                panel, text=text.upper(), font=("Arial", 8, "bold"),
+                fg=t["muted"], bg=t["panel"]
+            ).pack(anchor="w", padx=15, pady=(6, 3))
 
-        # Sekiz cizim rengini iki satir halinde goster
-        color_frame = tk.Frame(panel, bg="#252B3A")
-        color_frame.pack()
-
-        for index, (name, color) in enumerate(color_options):
-            button_row = index // 4
-            button_column = index % 4
-
-            tk.Button(
-                color_frame,
-                text=name,
-                bg=color,
-                fg="white",
-                activebackground=color,
-                font=("Arial", 8, "bold"),
-                width=7,
-                relief="flat",
-                command=lambda n=name: self.select_color(n)
-            ).grid(
-                row=button_row,
-                column=button_column,
-                padx=2,
-                pady=2,
-                sticky="ew"
+        def styled_button(parent, text, command, bg=None, fg=None,
+                          width=9, font_size=8):
+            color = bg or t["panel_alt"]
+            return tk.Button(
+                parent, text=text, command=command,
+                bg=color, fg=fg or t["text"],
+                activebackground=t["accent_hover"],
+                activeforeground=t["white"],
+                font=("Arial", font_size, "bold"),
+                width=width, relief="flat", bd=0,
+                cursor="hand2", padx=5, pady=4,
+                highlightthickness=0
             )
 
-        # Takip nesnesi rengi (cizim renginden bagimsiz)
-        tk.Label(
-            panel,
-            text="Tracking Object Color",
-            fg="#A0AEC0",
-            bg="#252B3A",
-            font=("Arial", 9)
-        ).pack(pady=(7, 2))
-
-        tracking_frame = tk.Frame(panel, bg="#252B3A")
-        tracking_frame.pack()
-
-        tracking_button_colors = [
-            ("Mavi", "#3182CE"),
-            ("Kirmizi", "#E53E3E"),
-            ("Yesil", "#38A169"),
-            ("Sari", "#D69E2E"),
-            ("Mor", "#805AD5"),
-            ("Turuncu", "#DD6B20"),
-            ("Pembe", "#D53F8C"),
-            ("Turkuaz", "#319795")
+        # Cizim renkleri
+        section_label("Drawing color")
+        color_options = [
+            ("Mavi", "#3182CE"), ("Kirmizi", "#E53E3E"),
+            ("Yesil", "#38A169"), ("Sari", "#D69E2E"),
+            ("Mor", "#805AD5"), ("Turuncu", "#DD6B20"),
+            ("Pembe", "#D53F8C"), ("Turkuaz", "#319795")
         ]
+        color_frame = tk.Frame(panel, bg=t["panel"])
+        color_frame.pack(padx=12)
+        for index, (name, color) in enumerate(color_options):
+            styled_button(
+                color_frame, name, lambda n=name: self.select_color(n),
+                bg=color, width=7, font_size=7
+            ).grid(row=index // 4, column=index % 4, padx=2, pady=2, sticky="ew")
 
-        for index, (name, color) in enumerate(tracking_button_colors):
-            button_row = index // 4
-            button_column = index % 4
-
-            # Iki satir halinde sekiz takip rengi
-            if button_row == 0:
-                target_frame = tracking_frame
-            else:
-                if not hasattr(self, "tracking_frame_second"):
-                    self.tracking_frame_second = tk.Frame(
-                        panel,
-                        bg="#252B3A"
-                    )
-                    self.tracking_frame_second.pack()
-
-                target_frame = self.tracking_frame_second
-
-            tk.Button(
-                target_frame,
-                text=name,
-                bg=color,
-                fg="white",
-                activebackground=color,
-                font=("Arial", 7, "bold"),
-                width=7,
-                relief="flat",
-                command=lambda n=name: self.select_tracking_color(n)
-            ).pack(side="left", padx=1, pady=2)
+        # Takip rengi
+        section_label("Tracking object")
+        tracking_frame = tk.Frame(panel, bg=t["panel"])
+        tracking_frame.pack(padx=12)
+        for index, (name, color) in enumerate(color_options):
+            styled_button(
+                tracking_frame, name,
+                lambda n=name: self.select_tracking_color(n),
+                bg=color, width=7, font_size=7
+            ).grid(row=index // 4, column=index % 4, padx=2, pady=2, sticky="ew")
 
         self.tracking_color_label = tk.Label(
-            panel,
-            text="Tracking Color: Mavi",
-            fg="#90CDF4",
-            bg="#252B3A",
-            font=("Arial", 8)
+            panel, text="Tracking Color: Mavi",
+            fg="#93C5FD", bg=t["panel"], font=("Arial", 8, "bold")
         )
-        self.tracking_color_label.pack(pady=1)
+        self.tracking_color_label.pack(pady=(2, 0))
 
-        # Firca
-        tk.Label(
-            panel,
-            text="Brush Thickness",
-            fg="#A0AEC0",
-            bg="#252B3A",
-            font=("Arial", 10)
-        ).pack(pady=(8, 3))
-
-        brush_frame = tk.Frame(
-            panel,
-            bg="#252B3A"
-        )
+        # Firca ayarlari
+        section_label("Brush size")
+        brush_frame = tk.Frame(panel, bg=t["panel"])
         brush_frame.pack()
-
         for name in self.brush_sizes:
-
-            tk.Button(
-                brush_frame,
-                text=name,
-                bg="#4A5568",
-                fg="white",
-                font=("Arial", 8, "bold"),
-                width=6,
-                relief="flat",
-                command=lambda n=name: self.select_brush(n)
+            styled_button(
+                brush_frame, name, lambda n=name: self.select_brush(n),
+                width=7, font_size=7
             ).pack(side="left", padx=2)
 
         self.brush_label = tk.Label(
-            panel,
-            text="Brush: Orta (6)",
-            fg="#90CDF4",
-            bg="#252B3A",
-            font=("Arial", 9)
+            panel, text="Brush: Orta (6)",
+            fg="#93C5FD", bg=t["panel"], font=("Arial", 8)
         )
-        self.brush_label.pack(pady=3)
+        self.brush_label.pack(pady=(2, 0))
 
-        # TAKIP AYARLARI
-        tk.Label(
-            panel,
-            text="Tracking Settings",
-            fg="#A0AEC0",
-            bg="#252B3A",
-            font=("Arial", 10, "bold")
-        ).pack(pady=(7, 2))
+        # Takip ayarlari
+        section_label("Tracking settings")
+        styled_button(
+            panel, "HSV CALIBRATION", self.open_hsv_calibration,
+            bg="#334B70", width=22, font_size=8
+        ).pack(pady=(0, 3))
 
         self.contour_var = tk.BooleanVar(value=True)
         tk.Checkbutton(
-            panel,
-            text="Show Contour",
-            variable=self.contour_var,
-            command=self.toggle_contour_display,
-            fg="white",
-            bg="#252B3A",
-            activebackground="#252B3A",
-            activeforeground="white",
-            selectcolor="#4A5568",
-            font=("Arial", 8)
-        ).pack(anchor="w", padx=8)
+            panel, text="Show Contour", variable=self.contour_var,
+            command=self.toggle_contour_display, fg=t["text"],
+            bg=t["panel"], activebackground=t["panel"],
+            activeforeground=t["text"], selectcolor=t["panel_alt"],
+            font=("Arial", 8), bd=0, highlightthickness=0
+        ).pack(anchor="w", padx=18)
 
         self.center_var = tk.BooleanVar(value=True)
         tk.Checkbutton(
-            panel,
-            text="Show Center Point",
-            variable=self.center_var,
-            command=self.toggle_center_display,
-            fg="white",
-            bg="#252B3A",
-            activebackground="#252B3A",
-            activeforeground="white",
-            selectcolor="#4A5568",
-            font=("Arial", 8)
-        ).pack(anchor="w", padx=8)
+            panel, text="Show Center Point", variable=self.center_var,
+            command=self.toggle_center_display, fg=t["text"],
+            bg=t["panel"], activebackground=t["panel"],
+            activeforeground=t["text"], selectcolor=t["panel_alt"],
+            font=("Arial", 8), bd=0, highlightthickness=0
+        ).pack(anchor="w", padx=18)
 
         tk.Label(
-            panel,
-            text="Tracking Sensitivity",
-            fg="#A0AEC0",
-            bg="#252B3A",
-            font=("Arial", 8)
-        ).pack(pady=(4, 0))
+            panel, text="Tracking sensitivity",
+            fg=t["muted"], bg=t["panel"], font=("Arial", 8)
+        ).pack(pady=(5, 0))
 
         self.sensitivity_value = tk.Label(
-            panel,
-            text="1000",
-            fg="#90CDF4",
-            bg="#252B3A",
-            font=("Arial", 8)
+            panel, text="1000", fg="#93C5FD",
+            bg=t["panel"], font=("Arial", 8, "bold")
         )
         self.sensitivity_value.pack()
 
         self.sensitivity_scale = tk.Scale(
-            panel,
-            from_=300,
-            to=2500,
-            orient="horizontal",
-            resolution=100,
-            length=180,
-            showvalue=False,
+            panel, from_=300, to=2500, orient="horizontal",
+            resolution=100, length=220, showvalue=False,
             command=self.change_tracking_sensitivity,
-            bg="#252B3A",
-            fg="white",
-            troughcolor="#4A5568",
-            highlightthickness=0,
-            bd=0
+            bg=t["panel"], fg=t["text"], troughcolor=t["panel_alt"],
+            activebackground=t["accent"], highlightthickness=0,
+            bd=0, sliderrelief="flat"
         )
         self.sensitivity_scale.set(1000)
         self.sensitivity_scale.pack()
 
-        # START / STOP
-        self.draw_button = tk.Button(
-            panel,
-            text="START DRAWING",
-            bg="#2F855A",
-            fg="white",
-            font=("Arial", 10, "bold"),
-            width=17,
-            relief="flat",
-            command=self.toggle_drawing
+        # Cizim eylemleri
+        section_label("Drawing tools")
+        self.draw_button = styled_button(
+            panel, "▶  START DRAWING", self.toggle_drawing,
+            bg="#15803D", width=23, font_size=9
         )
-        self.draw_button.pack(pady=(7, 3))
+        self.draw_button.pack(pady=(0, 3))
 
-        # Silgi
-        tk.Button(
-            panel,
-            text="ERASER",
-            bg="#718096",
-            fg="white",
-            font=("Arial", 10, "bold"),
-            width=17,
-            relief="flat",
-            command=self.activate_eraser
-        ).pack(pady=3)
+        styled_button(
+            panel, "ERASER", self.activate_eraser,
+            bg="#475569", width=23, font_size=8
+        ).pack(pady=2)
 
-        # Undo / Redo
-        history_frame = tk.Frame(
-            panel,
-            bg="#252B3A"
-        )
-        history_frame.pack(pady=4)
-
-        tk.Button(
-            history_frame,
-            text="UNDO",
-            bg="#4A5568",
-            fg="white",
-            width=7,
-            relief="flat",
-            command=self.undo
+        history_frame = tk.Frame(panel, bg=t["panel"])
+        history_frame.pack(pady=2)
+        styled_button(
+            history_frame, "↶  UNDO", self.undo, width=10
+        ).pack(side="left", padx=3)
+        styled_button(
+            history_frame, "↷  REDO", self.redo, width=10
         ).pack(side="left", padx=3)
 
-        tk.Button(
-            history_frame,
-            text="REDO",
-            bg="#4A5568",
-            fg="white",
-            width=7,
-            relief="flat",
-            command=self.redo
-        ).pack(side="left", padx=3)
+        styled_button(
+            panel, "CLEAR CANVAS", self.clear_canvas,
+            bg="#9A3412", width=23
+        ).pack(pady=2)
+        styled_button(
+            panel, "↓  SAVE PNG", self.save_canvas,
+            bg="#166534", width=23
+        ).pack(pady=2)
 
-        # Temizle
-        tk.Button(
-            panel,
-            text="CLEAR CANVAS",
-            bg="#C05621",
-            fg="white",
-            font=("Arial", 10, "bold"),
-            width=17,
-            relief="flat",
-            command=self.clear_canvas
-        ).pack(pady=3)
+        # Durum bilgileri
+        status_box = tk.Frame(
+            panel, bg=t["panel_alt"], highlightthickness=1,
+            highlightbackground=t["border"]
+        )
+        status_box.pack(fill="x", padx=12, pady=(6, 7))
 
-        # Kaydet
-        tk.Button(
-            panel,
-            text="SAVE PNG",
-            bg="#2F855A",
-            fg="white",
-            font=("Arial", 10, "bold"),
-            width=17,
-            relief="flat",
-            command=self.save_canvas
-        ).pack(pady=3)
-
-        # Durum
         self.status_label = tk.Label(
-            panel,
-            text="Selected: Mavi",
-            fg="#90CDF4",
-            bg="#252B3A",
-            font=("Arial", 9, "bold")
+            status_box, text="Selected: Mavi",
+            fg="#BFDBFE", bg=t["panel_alt"],
+            font=("Arial", 8, "bold")
         )
-        self.status_label.pack(pady=(7, 2))
+        self.status_label.pack(anchor="w", padx=9, pady=(7, 2))
 
         self.tracking_label = tk.Label(
-            panel,
-            text="Tracking: Waiting",
-            fg="#A0AEC0",
-            bg="#252B3A",
-            font=("Arial", 9)
+            status_box, text="Tracking: Waiting",
+            fg=t["muted"], bg=t["panel_alt"], font=("Arial", 8)
         )
-        self.tracking_label.pack(pady=2)
+        self.tracking_label.pack(anchor="w", padx=9, pady=2)
 
         self.drawing_label = tk.Label(
-            panel,
-            text="Drawing: OFF",
-            fg="#FC8181",
-            bg="#252B3A",
-            font=("Arial", 9, "bold")
+            status_box, text="Drawing: OFF",
+            fg="#FCA5A5", bg=t["panel_alt"],
+            font=("Arial", 8, "bold")
         )
-        self.drawing_label.pack(pady=2)
+        self.drawing_label.pack(anchor="w", padx=9, pady=(2, 7))
 
     # -------------------------
     # KLAVYE KISAYOLLARI
     # -------------------------
 
+        # -------------------------
+    # KLAVYE KISAYOLLARI
+    # -------------------------
+
     def register_shortcuts(self):
-        # Ctrl+Z: Geri al
+
+        # Space: Çizimi başlat / durdur
+        self.root.bind_all(
+            "<space>",
+            lambda event: (self.toggle_drawing(), "break")[1]
+        )
+
+        # Ctrl + Z: Geri al
         self.root.bind_all(
             "<Control-z>",
             lambda event: (self.undo(), "break")[1]
@@ -584,7 +490,7 @@ class AirCanvasApp:
             lambda event: (self.undo(), "break")[1]
         )
 
-        # Ctrl+Y: Yinele
+        # Ctrl + Y: Yinele
         self.root.bind_all(
             "<Control-y>",
             lambda event: (self.redo(), "break")[1]
@@ -613,6 +519,133 @@ class AirCanvasApp:
             "<KeyPress-S>",
             lambda event: (self.save_canvas(), "break")[1]
         )
+        
+
+    # -------------------------
+    # HSV RENK KALIBRASYONU
+    # -------------------------
+
+    def open_hsv_calibration(self):
+        if self.hsv_calibration_window is not None:
+            if self.hsv_calibration_window.winfo_exists():
+                self.hsv_calibration_window.lift()
+                return
+
+        window = tk.Toplevel(self.root)
+        self.hsv_calibration_window = window
+        window.title("HSV Color Calibration")
+        window.geometry("430x470")
+        window.resizable(False, False)
+        window.configure(bg="#111B2E")
+
+        tk.Label(
+            window,
+            text=f"HSV Calibration - {self.tracking_color}",
+            font=("Arial", 14, "bold"),
+            fg="white",
+            bg="#111B2E"
+        ).pack(pady=(14, 5))
+
+        tk.Label(
+            window,
+            text="Kaydiricilari degistirerek takip edilecek renk araligini ayarlayin.",
+            font=("Arial", 9),
+            fg="#94A3B8",
+            bg="#111B2E",
+            wraplength=340
+        ).pack(pady=(0, 10))
+
+        lower, upper = self.tracking_ranges[self.tracking_color][0]
+        initial_values = {
+            "H Min": int(lower[0]), "H Max": int(upper[0]),
+            "S Min": int(lower[1]), "S Max": int(upper[1]),
+            "V Min": int(lower[2]), "V Max": int(upper[2])
+        }
+
+        self.hsv_scales = {}
+        for name, maximum in (
+            ("H Min", 179), ("H Max", 179),
+            ("S Min", 255), ("S Max", 255),
+            ("V Min", 255), ("V Max", 255)
+        ):
+            row = tk.Frame(window, bg="#111B2E")
+            row.pack(fill="x", padx=22, pady=2)
+
+            tk.Label(
+                row, text=name, width=7, anchor="w",
+                fg="white", bg="#111B2E", font=("Arial", 9)
+            ).pack(side="left")
+
+            value_label = tk.Label(
+                row, text=str(initial_values[name]), width=4,
+                fg="#93C5FD", bg="#111B2E", font=("Arial", 9, "bold")
+            )
+            value_label.pack(side="right")
+
+            scale = tk.Scale(
+                row, from_=0, to=maximum, orient="horizontal",
+                resolution=1, length=220, showvalue=False,
+                bg="#111B2E", fg="white", troughcolor="#263852",
+                highlightthickness=0, bd=0
+            )
+            scale.set(initial_values[name])
+            scale.configure(
+                command=lambda value, key=name, label=value_label:
+                    self.update_hsv_calibration(key, value, label)
+            )
+            scale.pack(side="left", padx=5)
+            self.hsv_scales[name] = scale
+
+        buttons = tk.Frame(window, bg="#111B2E")
+        buttons.pack(pady=14)
+
+        tk.Button(
+            buttons, text="RESET", bg="#718096", fg="white",
+            width=10, relief="flat", command=self.reset_hsv_calibration
+        ).pack(side="left", padx=5)
+
+        tk.Button(
+            buttons, text="CLOSE", bg="#2F855A", fg="white",
+            width=10, relief="flat", command=window.destroy
+        ).pack(side="left", padx=5)
+
+        window.protocol("WM_DELETE_WINDOW", window.destroy)
+
+    def update_hsv_calibration(self, changed_name, value, value_label):
+        value_label.config(text=str(int(float(value))))
+        if not self.hsv_scales:
+            return
+
+        values = {name: int(scale.get()) for name, scale in self.hsv_scales.items()}
+        for minimum, maximum in (
+            ("H Min", "H Max"), ("S Min", "S Max"), ("V Min", "V Max")
+        ):
+            if values[minimum] > values[maximum]:
+                if changed_name == minimum:
+                    self.hsv_scales[maximum].set(values[minimum])
+                else:
+                    self.hsv_scales[minimum].set(values[maximum])
+                return
+
+        lower = np.array(
+            [values["H Min"], values["S Min"], values["V Min"]],
+            dtype=np.uint8
+        )
+        upper = np.array(
+            [values["H Max"], values["S Max"], values["V Max"]],
+            dtype=np.uint8
+        )
+        self.custom_hsv_range = (lower, upper)
+        self.reset_stroke()
+
+    def reset_hsv_calibration(self):
+        self.custom_hsv_range = None
+        if self.hsv_calibration_window is not None:
+            if self.hsv_calibration_window.winfo_exists():
+                self.hsv_calibration_window.destroy()
+        self.hsv_calibration_window = None
+        self.hsv_scales = {}
+        self.open_hsv_calibration()
 
     # -------------------------
     # TAKIP GORUNTUSU AYARLARI
@@ -648,6 +681,7 @@ class AirCanvasApp:
     def select_tracking_color(self, color):
 
         self.tracking_color = color
+        self.custom_hsv_range = None
         self.reset_stroke()
         self.smoothed_point = None
 
@@ -919,6 +953,16 @@ class AirCanvasApp:
         ret, frame = self.camera.read()
 
         if not ret:
+            # Kamera karesi alinamadiginda kullaniciya bilgi ver.
+            if hasattr(self, "video_label"):
+                self.video_label.configure(
+                    image="",
+                    text="CAMERA SIGNAL NOT AVAILABLE",
+                    fg="#94A3B8",
+                    bg="#050A13",
+                    font=("Arial", 10, "bold")
+                )
+                self.video_label.image = None
 
             self.root.after(
                 30,
@@ -935,7 +979,11 @@ class AirCanvasApp:
         )
 
         # Secilen takip rengine gore maske olustur
-        ranges = self.tracking_ranges[self.tracking_color]
+        if self.custom_hsv_range is not None:
+            ranges = [self.custom_hsv_range]
+        else:
+            ranges = self.tracking_ranges[self.tracking_color]
+
         mask = np.zeros(hsv.shape[:2], dtype=np.uint8)
 
         for lower, upper in ranges:
@@ -1080,6 +1128,12 @@ class AirCanvasApp:
                 text="Tracking: Waiting",
                 fg="#A0AEC0"
             )
+
+        # Cizim katmanini kamera goruntusune de yansit.
+        # Canvas siyah arka planli oldugu icin yalnizca cizim bulunan
+        # pikseller kameranin uzerine aktarilir.
+        drawing_mask = np.any(self.canvas > 0, axis=2)
+        frame[drawing_mask] = self.canvas[drawing_mask]
 
         # Kamera goruntusunu boyutlandir
         camera_display = cv2.resize(
