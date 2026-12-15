@@ -85,3 +85,7 @@ Proje geliştirilirken kamera bağlantısı, HSV renk algılama, maskeleme, morf
 ## Proje Türü
 
 Kişisel Proje – Görüntü İşleme
+
+## 🎬 Uygulama Demo
+
+![Air Canvas Demo](air_canvas_demo.gif)
